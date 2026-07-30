@@ -12,8 +12,8 @@ cameras:
     substream_path: "/tapo_sub"          # Full substream path
 
   - name: "Parking Camera"
-    manufacturer: "Generic"
-    model: "IP Camera"
+    manufacturer: "Arpit"
+    model: "Parking"
     serial: "CAM002"
     http_port: 8082
     rtsp_stream: "/parking"
@@ -23,8 +23,8 @@ cameras:
     #substream_h264_profile: "Main"       # Substream profile
 
   - name: "Terrace Camera"
-    manufacturer: "Generic"
-    model: "IP Camera"
+    manufacturer: "Arpit"
+    model: "Terrace"
     serial: "CAM003"
     http_port: 8083
     rtsp_stream: "/terrace"
@@ -32,8 +32,8 @@ cameras:
     substream_path: "/terrace_sub"
 
   - name: "Back Stairs Camera"
-    manufacturer: "Generic"
-    model: "IP Camera"
+    manufacturer: "Arpit"
+    model: "Back Stairs"
     serial: "CAM004"
     http_port: 8084
     rtsp_stream: "/backstairs"
@@ -45,7 +45,7 @@ cameras:
     model: "Vigi C460V"
     serial: "CAM005"
     http_port: 8085
-    rtsp_stream: "/maingate_sub"
+    rtsp_stream: "/maingate"
     substream_enabled: true
     substream_path: "/maingate_sub"
 
