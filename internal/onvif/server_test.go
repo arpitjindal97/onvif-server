@@ -1,8 +1,11 @@
 package onvif
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aragarwal/onvif-server/internal/config"
+	"github.com/aragarwal/onvif-server/internal/logger"
 )
 
 // freePort returns a TCP port number that was free at the time of the call.
@@ -168,6 +172,103 @@ func TestSendSOAPFault(t *testing.T) {
 		if !strings.Contains(bs, want) {
 			t.Errorf("missing %q in fault body:\n%s", want, bs)
 		}
+	}
+}
+
+func TestHandleRequestLogsSingleHTTPTransactionWithoutChangingXML(t *testing.T) {
+	s := newTestServer(config.CameraConfig{Name: "cam", Manufacturer: "AcmeCo", HTTPPort: 8081}, "admin", "admin")
+	body := wrapSOAP(`<GetDeviceInformation/>`)
+	r := httptest.NewRequest(http.MethodPost, "/onvif/device_service", strings.NewReader(body))
+	w := httptest.NewRecorder()
+
+	var logs bytes.Buffer
+	previousOutput := log.Writer()
+	previousFlags := log.Flags()
+	log.SetOutput(&logs)
+	log.SetFlags(0)
+	logger.SetDebug(true)
+	t.Cleanup(func() {
+		logger.SetDebug(false)
+		log.SetOutput(previousOutput)
+		log.SetFlags(previousFlags)
+	})
+
+	s.handleRequest(w, r)
+
+	responseBody := w.Body.String()
+	if !strings.Contains(responseBody, "<tds:GetDeviceInformationResponse>") || !strings.Contains(responseBody, "<tds:Manufacturer>AcmeCo</tds:Manufacturer>") {
+		t.Fatalf("SOAP response changed unexpectedly:\n%s", responseBody)
+	}
+
+	lines := bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n"))
+	if len(lines) != 1 {
+		t.Fatalf("got %d log lines, want one HTTP transaction:\n%s", len(lines), logs.String())
+	}
+	var entry map[string]interface{}
+	if err := json.Unmarshal(lines[0], &entry); err != nil {
+		t.Fatalf("response log is not valid JSON: %v\n%s", err, logs.String())
+	}
+	if entry["event"] != "http_transaction" || entry["http_status_code"] != float64(http.StatusOK) {
+		t.Errorf("unexpected transaction metadata: %#v", entry)
+	}
+	if entry["http_api"] != "/onvif/device_service" || entry["http_port"] != float64(8081) {
+		t.Errorf("missing API metadata: %#v", entry)
+	}
+	if !strings.Contains(entry["request_body"].(string), "GetDeviceInformation") {
+		t.Errorf("request body missing operation: %#v", entry)
+	}
+	if entry["response_body"] != responseBody {
+		t.Errorf("logged response does not match HTTP response")
+	}
+}
+
+func TestHandleRequestLogsHTTPTransactionForUnsupportedOperation(t *testing.T) {
+	s := newTestServer(config.CameraConfig{Name: "cam", HTTPPort: 8081}, "admin", "admin")
+	body := wrapSOAP(`<tptz:CreatePresetTour><tptz:ProfileToken>Profile000</tptz:ProfileToken></tptz:CreatePresetTour>`)
+	r := httptest.NewRequest(http.MethodPost, "/onvif/ptz_service", strings.NewReader(body))
+	w := httptest.NewRecorder()
+
+	var logs bytes.Buffer
+	previousOutput := log.Writer()
+	previousFlags := log.Flags()
+	log.SetOutput(&logs)
+	log.SetFlags(0)
+	logger.SetDebug(false)
+	t.Cleanup(func() {
+		log.SetOutput(previousOutput)
+		log.SetFlags(previousFlags)
+	})
+
+	s.handleRequest(w, r)
+
+	var transaction map[string]interface{}
+	for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
+		var entry map[string]interface{}
+		if err := json.Unmarshal(line, &entry); err != nil {
+			t.Fatalf("log is not valid JSON: %v\n%s", err, line)
+		}
+		if entry["event"] == "http_transaction" {
+			transaction = entry
+			break
+		}
+	}
+	if transaction == nil {
+		t.Fatalf("HTTP transaction log not found:\n%s", logs.String())
+	}
+	if transaction["camera"] != "cam" || transaction["http_method"] != http.MethodPost {
+		t.Errorf("missing request metadata: %#v", transaction)
+	}
+	if transaction["http_api"] != "/onvif/ptz_service" || transaction["http_port"] != float64(8081) {
+		t.Errorf("missing API metadata: %#v", transaction)
+	}
+	if transaction["http_status_code"] != float64(http.StatusInternalServerError) {
+		t.Errorf("http_status_code = %v, want 500", transaction["http_status_code"])
+	}
+	if !strings.Contains(transaction["request_body"].(string), "CreatePresetTour") {
+		t.Errorf("request body missing operation: %#v", transaction)
+	}
+	if !strings.Contains(transaction["response_body"].(string), "ActionNotSupported") {
+		t.Errorf("response body missing SOAP fault: %#v", transaction)
 	}
 }
 

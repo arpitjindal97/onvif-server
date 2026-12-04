@@ -3,13 +3,14 @@
 package onvif
 
 import (
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
@@ -17,6 +18,52 @@ import (
 	"github.com/aragarwal/onvif-server/internal/config"
 	"github.com/aragarwal/onvif-server/internal/logger"
 )
+
+const maxHTTPLogBodyBytes = 64 * 1024
+
+type responseCapture struct {
+	http.ResponseWriter
+	statusCode    int
+	body          bytes.Buffer
+	bodyTruncated bool
+}
+
+func (w *responseCapture) WriteHeader(statusCode int) {
+	if w.statusCode != 0 {
+		return
+	}
+	w.statusCode = statusCode
+	w.ResponseWriter.WriteHeader(statusCode)
+}
+
+func (w *responseCapture) Write(p []byte) (int, error) {
+	if w.statusCode == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	n, err := w.ResponseWriter.Write(p)
+	w.capture(p[:n])
+	return n, err
+}
+
+func (w *responseCapture) capture(p []byte) {
+	remaining := maxHTTPLogBodyBytes - w.body.Len()
+	if remaining <= 0 {
+		w.bodyTruncated = true
+		return
+	}
+	if len(p) > remaining {
+		p = p[:remaining]
+		w.bodyTruncated = true
+	}
+	_, _ = w.body.Write(p)
+}
+
+func truncateHTTPLogBody(body []byte) (string, bool) {
+	if len(body) <= maxHTTPLogBodyBytes {
+		return string(body), false
+	}
+	return string(body[:maxHTTPLogBodyBytes]), true
+}
 
 // Server represents a single virtual ONVIF camera.
 type Server struct {
@@ -128,14 +175,34 @@ func withCameraAttribute(next http.Handler, camera string) http.Handler {
 
 // handleRequest is the common HTTP handler for all ONVIF service endpoints.
 func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
+	startedAt := time.Now()
+	capture := &responseCapture{ResponseWriter: w}
+	w = capture
+	requestBody := ""
+	requestTruncated := false
+	defer func() {
+		logger.InfoJSON("HTTP transaction", map[string]interface{}{
+			"camera":                  s.config.Name,
+			"content_type":            capture.Header().Get("Content-Type"),
+			"duration_ms":             time.Since(startedAt).Milliseconds(),
+			"event":                   "http_transaction",
+			"http_api":                r.URL.Path,
+			"http_method":             r.Method,
+			"http_port":               s.config.HTTPPort,
+			"http_status_code":        capture.statusCode,
+			"request_body":            requestBody,
+			"request_body_truncated":  requestTruncated,
+			"response_body":           capture.body.String(),
+			"response_body_truncated": capture.bodyTruncated,
+		})
+	}()
+
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, "Failed to read body", http.StatusBadRequest)
 		return
 	}
 	defer r.Body.Close()
-
-	logger.Debug("[%s] Request to %s:\n%s", s.config.Name, r.URL.Path, string(body))
 
 	var envelope struct {
 		XMLName xml.Name `xml:"Envelope"`
@@ -162,6 +229,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	bodyContent := string(envelope.Body.Content)
+	requestBody, requestTruncated = truncateHTTPLogBody(envelope.Body.Content)
 	s.routeRequest(w, r, bodyContent)
 }
 
@@ -227,7 +295,6 @@ func (s *Server) routeRequest(w http.ResponseWriter, r *http.Request, bodyConten
 		s.handleCreatePullPointSubscription(w, r)
 
 	default:
-		log.Printf("[%s] Unsupported operation: %s", s.config.Name, bodyContent[:minInt(200, len(bodyContent))])
 		s.sendSOAPFault(w, "s:Sender", "ter:ActionNotSupported", "Operation not supported")
 	}
 }

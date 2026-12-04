@@ -2,7 +2,9 @@ package logger
 
 import (
 	"bytes"
+	"encoding/json"
 	"log"
+	"strings"
 	"testing"
 )
 
@@ -27,8 +29,37 @@ func TestInfo_AlwaysLogs(t *testing.T) {
 	SetDebug(false)
 	Info("hello %s", "world")
 
-	if got := buf.String(); got != "hello world\n" {
-		t.Errorf("got %q, want %q", got, "hello world\n")
+	var entry map[string]interface{}
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+		t.Fatalf("info log is not JSON: %v\n%s", err, buf.String())
+	}
+	if entry["level"] != "info" || entry["message"] != "hello world" {
+		t.Errorf("unexpected entry: %#v", entry)
+	}
+}
+
+func TestInfoJSONIncludesStructuredFields(t *testing.T) {
+	buf, restore := captureLog(t)
+	defer restore()
+
+	InfoJSON("HTTP transaction", map[string]interface{}{
+		"http_api":     "/onvif/device_service",
+		"http_port":    8081,
+		"request_body": "<GetDeviceInformation/>",
+	})
+	if strings.Contains(buf.String(), `\u003c`) || !strings.Contains(buf.String(), `<GetDeviceInformation/>`) {
+		t.Fatalf("XML was HTML-escaped in JSON log: %s", buf.String())
+	}
+
+	var entry map[string]interface{}
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+		t.Fatalf("info log is not JSON: %v\n%s", err, buf.String())
+	}
+	if entry["level"] != "info" || entry["message"] != "HTTP transaction" {
+		t.Errorf("unexpected entry: %#v", entry)
+	}
+	if entry["http_api"] != "/onvif/device_service" || entry["http_port"] != float64(8081) {
+		t.Errorf("structured fields missing: %#v", entry)
 	}
 }
 
@@ -44,8 +75,16 @@ func TestDebug_OnlyWhenEnabled(t *testing.T) {
 
 	SetDebug(true)
 	defer SetDebug(false)
-	Debug("visible %d", 2)
-	if got := buf.String(); got != "visible 2\n" {
-		t.Errorf("got %q, want %q", got, "visible 2\n")
+	Debug("visible %d\nsecond line", 2)
+
+	if strings.Count(strings.TrimSpace(buf.String()), "\n") != 0 {
+		t.Fatalf("debug log spans multiple lines: %q", buf.String())
+	}
+	var entry map[string]interface{}
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &entry); err != nil {
+		t.Fatalf("debug log is not JSON: %v\n%s", err, buf.String())
+	}
+	if entry["level"] != "debug" || entry["message"] != "visible 2\nsecond line" {
+		t.Errorf("unexpected entry: %#v", entry)
 	}
 }

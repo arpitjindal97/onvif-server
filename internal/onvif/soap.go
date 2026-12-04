@@ -98,7 +98,6 @@ func (s *Server) sendSOAPResponse(w http.ResponseWriter, response interface{}) {
 	}
 
 	responseStr := xml.Header + string(output)
-	logger.Debug("[%s] Sending Response:\n%s", s.config.Name, responseStr)
 
 	w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
