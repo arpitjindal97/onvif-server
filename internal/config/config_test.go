@@ -70,58 +70,58 @@ func TestLoad_InvalidYAML(t *testing.T) {
 	}
 }
 
-func TestLoad_AppliesDefaultMetrics(t *testing.T) {
+func TestLoad_AppliesDefaultOTel(t *testing.T) {
 	path := writeTemp(t, `cameras: []`)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.Metrics.Enabled {
-		t.Error("expected Metrics.Enabled=false by default")
+	if cfg.OTel.Enabled {
+		t.Error("expected OTel.Enabled=false by default")
 	}
-	if cfg.Metrics.OTLPEndpoint != "" {
-		t.Errorf("OTLPEndpoint = %q, want empty (no default)", cfg.Metrics.OTLPEndpoint)
+	if cfg.OTel.OTLPEndpoint != "" {
+		t.Errorf("OTLPEndpoint = %q, want empty (no default)", cfg.OTel.OTLPEndpoint)
 	}
-	if cfg.Metrics.ServiceName != "onvif-server" {
-		t.Errorf("ServiceName = %q, want onvif-server", cfg.Metrics.ServiceName)
+	if cfg.OTel.ServiceName != "onvif-server" {
+		t.Errorf("ServiceName = %q, want onvif-server", cfg.OTel.ServiceName)
 	}
 }
 
-func TestLoad_RejectsEnabledMetricsWithoutEndpoint(t *testing.T) {
+func TestLoad_RejectsEnabledOTelWithoutEndpoint(t *testing.T) {
 	path := writeTemp(t, `
 cameras: []
-metrics:
+otel:
   enabled: true
 `)
 	_, err := Load(path)
-	if !errors.Is(err, ErrMetricsEndpointRequired) {
-		t.Fatalf("expected ErrMetricsEndpointRequired, got %v", err)
+	if !errors.Is(err, ErrOTelEndpointRequired) {
+		t.Fatalf("expected ErrOTelEndpointRequired, got %v", err)
 	}
 }
 
-func TestLoad_PreservesExplicitMetrics(t *testing.T) {
+func TestLoad_PreservesExplicitOTel(t *testing.T) {
 	path := writeTemp(t, `
 cameras: []
-metrics:
+otel:
   enabled: true
   otlp_endpoint: collector.example.com:4317
-  insecure: false
+  insecure: true
   service_name: my-onvif
 `)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if !cfg.Metrics.Enabled {
-		t.Error("expected Metrics.Enabled=true")
+	if !cfg.OTel.Enabled {
+		t.Error("expected OTel.Enabled=true")
 	}
-	if cfg.Metrics.OTLPEndpoint != "collector.example.com:4317" {
-		t.Errorf("OTLPEndpoint = %q", cfg.Metrics.OTLPEndpoint)
+	if cfg.OTel.OTLPEndpoint != "collector.example.com:4317" {
+		t.Errorf("OTLPEndpoint = %q", cfg.OTel.OTLPEndpoint)
 	}
-	if cfg.Metrics.Insecure {
-		t.Error("expected Insecure=false")
+	if !cfg.OTel.Insecure {
+		t.Error("expected Insecure=true")
 	}
-	if cfg.Metrics.ServiceName != "my-onvif" {
-		t.Errorf("ServiceName = %q", cfg.Metrics.ServiceName)
+	if cfg.OTel.ServiceName != "my-onvif" {
+		t.Errorf("ServiceName = %q", cfg.OTel.ServiceName)
 	}
 }

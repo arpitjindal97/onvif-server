@@ -2,11 +2,29 @@ package logger
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log"
 	"strings"
 	"testing"
+
+	otellog "go.opentelemetry.io/otel/log"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 )
+
+type recordingExporter struct {
+	records []sdklog.Record
+}
+
+func (e *recordingExporter) Export(_ context.Context, records []sdklog.Record) error {
+	for i := range records {
+		e.records = append(e.records, records[i].Clone())
+	}
+	return nil
+}
+
+func (*recordingExporter) Shutdown(context.Context) error   { return nil }
+func (*recordingExporter) ForceFlush(context.Context) error { return nil }
 
 // captureLog redirects the standard logger output to a buffer for assertions.
 func captureLog(t *testing.T) (*bytes.Buffer, func()) {
@@ -60,6 +78,42 @@ func TestInfoJSONIncludesStructuredFields(t *testing.T) {
 	}
 	if entry["http_api"] != "/onvif/device_service" || entry["http_port"] != float64(8081) {
 		t.Errorf("structured fields missing: %#v", entry)
+	}
+}
+
+func TestInfoJSONEmitsOpenTelemetryLogRecord(t *testing.T) {
+	exporter := &recordingExporter{}
+	provider := sdklog.NewLoggerProvider(
+		sdklog.WithProcessor(sdklog.NewSimpleProcessor(exporter)),
+	)
+	SetOTelLogger(provider.Logger("test"))
+	t.Cleanup(func() {
+		SetOTelLogger(nil)
+		_ = provider.Shutdown(context.Background())
+	})
+
+	InfoJSON("HTTP transaction", map[string]interface{}{
+		"http_api":         "/onvif/device_service",
+		"http_status_code": 200,
+	})
+
+	if len(exporter.records) != 1 {
+		t.Fatalf("got %d OTLP records, want one", len(exporter.records))
+	}
+	record := exporter.records[0]
+	if record.Body().AsString() != "HTTP transaction" || record.Severity() != otellog.SeverityInfo {
+		t.Errorf("unexpected OTLP record body/severity: body=%q severity=%v", record.Body().AsString(), record.Severity())
+	}
+	attributes := map[string]otellog.Value{}
+	record.WalkAttributes(func(attribute otellog.KeyValue) bool {
+		attributes[attribute.Key] = attribute.Value
+		return true
+	})
+	if attributes["http_api"].AsString() != "/onvif/device_service" {
+		t.Errorf("http_api attribute missing: %#v", attributes)
+	}
+	if attributes["http_status_code"].AsInt64() != 200 {
+		t.Errorf("http_status_code attribute missing: %#v", attributes)
 	}
 }
 

@@ -9,7 +9,7 @@ import (
 )
 
 func TestInit_DisabledReturnsNoopShutdown(t *testing.T) {
-	shutdown, err := Init(context.Background(), config.MetricsConfig{Enabled: false}, "test")
+	shutdown, err := Init(context.Background(), config.OTelConfig{Enabled: false}, "test")
 	if err != nil {
 		t.Fatalf("Init returned error: %v", err)
 	}
@@ -26,7 +26,7 @@ func TestInit_EnabledFailsFast_OnUnreachableEndpoint(t *testing.T) {
 	// need a running OTLP collector. otlpmetricgrpc.New will succeed the
 	// initial DialContext (it's lazy) but periodic export attempts will
 	// fail in the background; that's fine for this happy-path test.
-	cfg := config.MetricsConfig{
+	cfg := config.OTelConfig{
 		Enabled:      true,
 		OTLPEndpoint: "127.0.0.1:1", // closed port
 		Insecure:     true,

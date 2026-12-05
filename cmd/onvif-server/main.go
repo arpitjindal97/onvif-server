@@ -14,6 +14,7 @@ import (
 
 	"github.com/aragarwal/onvif-server/internal/config"
 	"github.com/aragarwal/onvif-server/internal/discovery"
+	"github.com/aragarwal/onvif-server/internal/logexport"
 	"github.com/aragarwal/onvif-server/internal/logger"
 	"github.com/aragarwal/onvif-server/internal/metrics"
 	"github.com/aragarwal/onvif-server/internal/netutil"
@@ -45,7 +46,7 @@ func main() {
 	}
 
 	// Initialize OpenTelemetry metrics (no-op if disabled in config).
-	shutdownMetrics, err := metrics.Init(context.Background(), cfg.Metrics, version)
+	shutdownMetrics, err := metrics.Init(context.Background(), cfg.OTel, version)
 	if err != nil {
 		logger.Info("Metrics: init failed: %v (continuing without metrics)", err)
 	}
@@ -54,6 +55,24 @@ func main() {
 		defer cancel()
 		if err := shutdownMetrics(ctx); err != nil {
 			logger.Info("Metrics: shutdown error: %v", err)
+		}
+	}()
+
+	otelLogger, shutdownLogs, err := logexport.Init(context.Background(), cfg.OTel, version)
+	if err != nil {
+		logger.Info("Logs: init failed: %v (continuing with stdout only)", err)
+	} else if otelLogger != nil {
+		logger.SetOTelLogger(otelLogger)
+		logger.Info("Logs: OTLP gRPC -> %s (insecure=%v, service=%s)",
+			cfg.OTel.OTLPEndpoint, cfg.OTel.Insecure, cfg.OTel.ServiceName)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err := shutdownLogs(ctx)
+		logger.SetOTelLogger(nil)
+		if err != nil {
+			logger.Info("Logs: shutdown error: %v", err)
 		}
 	}()
 

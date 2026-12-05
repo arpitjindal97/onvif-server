@@ -21,7 +21,7 @@ A lightweight, dependency-free **ONVIF Profile S** server written in Go. It puts
 - **Auto-detection** — uses `ffprobe` to populate resolution, codec, bitrate, framerate, and H.264 profile from the live RTSP stream every 10 minutes
 - **Snapshot endpoint** — returns a placeholder JPEG (real cameras typically expose a `/snapshot` URL; this is a stub)
 - **Time sync** — accepts `SetSystemDateAndTime` from NVRs and reports back the synced clock
-- **OpenTelemetry metrics** — every HTTP request is instrumented (duration, body sizes, in-flight count) and pushed to an OTLP gRPC collector when enabled
+- **OpenTelemetry telemetry** — HTTP metrics and structured application logs can be pushed directly to an OTLP gRPC collector
 - **Zero hardware dependencies** — runs anywhere Go does (Raspberry Pi, NAS, Docker, x86)
 
 ---
@@ -151,32 +151,35 @@ If `enable_discovery: true`, the server replies to WS-Discovery probes on `239.2
 
 ---
 
-## Metrics (OpenTelemetry)
+## OpenTelemetry
 
-When enabled, every HTTP request to every camera is instrumented via [`otelhttp`](https://pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp) and pushed to an OTLP/gRPC collector every 15 seconds.
-
-### Config
+A single OTLP/gRPC configuration is shared by every telemetry signal. Metrics and logs use it today; traces can use the same configuration in the future.
 
 ```yaml
-metrics:
+otel:
   enabled: true
   otlp_endpoint: "collector.example.com:4317"   # required when enabled
-  insecure: true                                # set false for TLS to a remote collector
+  insecure: true                                # set false for TLS
   service_name: "onvif-server"                  # resource attribute "service.name"
 ```
 
-If `metrics.enabled: true` but `metrics.otlp_endpoint` is empty, the server fails fast on startup with `config: metrics.otlp_endpoint is required when metrics.enabled is true`.
+If `otel.enabled: true` but `otel.otlp_endpoint` is empty, the server fails fast on startup with `config: otel.otlp_endpoint is required when otel.enabled is true`.
 
-### Emitted metrics
+### Metrics
+
+Every HTTP request to every camera is instrumented via [`otelhttp`](https://pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp). Metrics are exported every 15 seconds.
 
 | Metric | Type | Description |
 |---|---|---|
 | `http.server.request.duration` | histogram | Request latency in seconds |
 | `http.server.request.body.size` | histogram | Request body size in bytes |
 | `http.server.response.body.size` | histogram | Response body size in bytes |
-| `http.server.active_requests` | up-down counter | Currently in-flight HTTP requests |
 
 Each datapoint carries the standard `http.request.method`, `http.response.status_code`, `url.scheme`, `network.protocol.name` attributes plus a custom `camera="<name>"` label so you can group by camera in your backend.
+
+### Logs
+
+Structured application logs are exported directly over OTLP/gRPC while still being written as JSON to stdout. The collector must have an OTLP receiver and a logs pipeline. Logs are queued by the application and flushed during graceful shutdown.
 
 ### Quick local setup
 
@@ -192,6 +195,7 @@ exporters:
 service:
   pipelines:
     metrics: { receivers: [otlp], exporters: [debug] }
+    logs: { receivers: [otlp], exporters: [debug] }
 ```
 
 ```bash
@@ -200,7 +204,7 @@ docker run --rm -p 4317:4317 \
   otel/opentelemetry-collector-contrib --config /etc/otelcol/config.yaml
 ```
 
-Then start the ONVIF server with `metrics.enabled: true` and watch metrics flow into the collector.
+Then start the ONVIF server with `otel.enabled: true` and watch metrics and logs flow into the collector.
 
 ---
 

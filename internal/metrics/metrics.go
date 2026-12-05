@@ -28,7 +28,7 @@ func noop(context.Context) error { return nil }
 // Init configures a global MeterProvider that exports via OTLP gRPC. If
 // cfg.Enabled is false it sets up a no-op provider and returns a no-op
 // Shutdown.
-func Init(ctx context.Context, cfg config.MetricsConfig, version string) (ShutdownFunc, error) {
+func Init(ctx context.Context, cfg config.OTelConfig, version string) (ShutdownFunc, error) {
 	if !cfg.Enabled {
 		logger.Info("Metrics: disabled")
 		return noop, nil

@@ -7,7 +7,9 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -189,17 +191,26 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 	requestBody := ""
 	requestTruncated := false
 	defer func() {
-		logger.InfoJSON("HTTP transaction", map[string]interface{}{
+		clientAddress := remoteHost(r.RemoteAddr)
+		serverAddress, serverPort := requestHostPort(r.Host, s.config.HTTPPort)
+		requestURI := r.URL.RequestURI()
+		serverEndpoint := net.JoinHostPort(serverAddress, strconv.Itoa(serverPort))
+		message := fmt.Sprintf("%s %s %s %s %d",
+			clientAddress, r.Method, serverEndpoint, r.URL.Path, capture.statusCode)
+		logger.InfoJSON(message, map[string]interface{}{
 			"camera":                  s.config.Name,
+			"client_address":          clientAddress,
 			"content_type":            capture.Header().Get("Content-Type"),
 			"duration_ms":             time.Since(startedAt).Milliseconds(),
 			"event":                   "http_transaction",
 			"http_api":                r.URL.Path,
 			"http_method":             r.Method,
-			"http_port":               s.config.HTTPPort,
+			"http_port":               serverPort,
 			"http_status_code":        capture.statusCode,
+			"server_address":          serverAddress,
 			"request_body":            requestBody,
 			"request_body_truncated":  requestTruncated,
+			"request_uri":             requestURI,
 			"response_body":           capture.body.String(),
 			"response_body_truncated": capture.bodyTruncated,
 		})
@@ -239,6 +250,30 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 	bodyContent := string(envelope.Body.Content)
 	requestBody, requestTruncated = truncateHTTPLogBody(envelope.Body.Content)
 	s.routeRequest(w, r, bodyContent)
+}
+
+func remoteHost(remoteAddr string) string {
+	if remoteAddr == "" {
+		return "-"
+	}
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err == nil {
+		return host
+	}
+	return remoteAddr
+}
+
+func requestHostPort(hostPort string, fallbackPort int) (string, int) {
+	host, port, err := net.SplitHostPort(hostPort)
+	if err == nil {
+		if parsedPort, parseErr := strconv.Atoi(port); parseErr == nil {
+			return host, parsedPort
+		}
+	}
+	if hostPort == "" {
+		return "-", fallbackPort
+	}
+	return strings.Trim(hostPort, "[]"), fallbackPort
 }
 
 // routeRequest dispatches a SOAP request body to the appropriate handler.

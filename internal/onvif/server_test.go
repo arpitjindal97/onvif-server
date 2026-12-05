@@ -237,7 +237,9 @@ func TestHandleRequestLogsSingleHTTPTransactionWithoutChangingXML(t *testing.T) 
 func TestHandleRequestLogsHTTPTransactionForUnsupportedOperation(t *testing.T) {
 	s := newTestServer(config.CameraConfig{Name: "cam", HTTPPort: 8081}, "admin", "admin")
 	body := wrapSOAP(`<tptz:CreatePresetTour><tptz:ProfileToken>Profile000</tptz:ProfileToken></tptz:CreatePresetTour>`)
-	r := httptest.NewRequest(http.MethodPost, "/onvif/ptz_service", strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodPost, "/onvif/ptz_service?profile=Profile000&debug=true", strings.NewReader(body))
+	r.RemoteAddr = "203.0.113.10:54321"
+	r.Host = "camera.local:8081"
 	w := httptest.NewRecorder()
 
 	var logs bytes.Buffer
@@ -275,6 +277,12 @@ func TestHandleRequestLogsHTTPTransactionForUnsupportedOperation(t *testing.T) {
 	}
 	if transaction["http_status_code"] != float64(http.StatusInternalServerError) {
 		t.Errorf("http_status_code = %v, want 500", transaction["http_status_code"])
+	}
+	if transaction["message"] != "203.0.113.10 POST camera.local:8081 /onvif/ptz_service 500" {
+		t.Errorf("message = %q", transaction["message"])
+	}
+	if transaction["request_uri"] != "/onvif/ptz_service?profile=Profile000&debug=true" {
+		t.Errorf("request_uri = %q", transaction["request_uri"])
 	}
 	if !strings.Contains(transaction["request_body"].(string), "CreatePresetTour") {
 		t.Errorf("request body missing operation: %#v", transaction)

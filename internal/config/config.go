@@ -16,21 +16,20 @@ type Config struct {
 	EnableDiscovery bool           `yaml:"enable_discovery"`
 	Username        string         `yaml:"username"`
 	Password        string         `yaml:"password"`
-	Metrics         MetricsConfig  `yaml:"metrics"`
+	OTel            OTelConfig     `yaml:"otel"`
 }
 
-// MetricsConfig configures OpenTelemetry metric export over OTLP gRPC.
-type MetricsConfig struct {
-	Enabled      bool   `yaml:"enabled"`       // master switch
-	OTLPEndpoint string `yaml:"otlp_endpoint"` // host:port of the OTLP gRPC collector (required when enabled)
-	Insecure     bool   `yaml:"insecure"`      // disable TLS for the OTLP connection
-	ServiceName  string `yaml:"service_name"`  // resource attribute service.name (default: onvif-server)
+// OTelConfig configures all OpenTelemetry signals over OTLP gRPC.
+type OTelConfig struct {
+	Enabled      bool   `yaml:"enabled"`
+	OTLPEndpoint string `yaml:"otlp_endpoint"`
+	Insecure     bool   `yaml:"insecure"`
+	ServiceName  string `yaml:"service_name"`
 }
 
-// ErrMetricsEndpointRequired is returned by Load when metrics are enabled
-// but no OTLP endpoint is configured.
-var ErrMetricsEndpointRequired = errors.New(
-	"config: metrics.otlp_endpoint is required when metrics.enabled is true",
+// ErrOTelEndpointRequired is returned when OTel is enabled without an endpoint.
+var ErrOTelEndpointRequired = errors.New(
+	"config: otel.otlp_endpoint is required when otel.enabled is true",
 )
 
 // CameraConfig describes a single virtual ONVIF camera.
@@ -66,11 +65,11 @@ func Load(filename string) (*Config, error) {
 	if c.Password == "" {
 		c.Password = "admin"
 	}
-	if c.Metrics.ServiceName == "" {
-		c.Metrics.ServiceName = "onvif-server"
+	if c.OTel.ServiceName == "" {
+		c.OTel.ServiceName = "onvif-server"
 	}
-	if c.Metrics.Enabled && c.Metrics.OTLPEndpoint == "" {
-		return nil, ErrMetricsEndpointRequired
+	if c.OTel.Enabled && c.OTel.OTLPEndpoint == "" {
+		return nil, ErrOTelEndpointRequired
 	}
 
 	return &c, nil
