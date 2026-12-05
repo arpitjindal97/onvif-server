@@ -84,6 +84,18 @@ func TestGetBaseURL(t *testing.T) {
 	}
 }
 
+func TestHTTPMetricAttributesUsesRequestedPathForUnknownEndpoint(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/does-not-exist", nil)
+
+	attributes := httpMetricAttributes(r)
+	if len(attributes) != 1 {
+		t.Fatalf("got %d attributes, want one", len(attributes))
+	}
+	if got := attributes[0].Value.AsString(); got != "/does-not-exist" {
+		t.Errorf("http.route = %q, want /does-not-exist", got)
+	}
+}
+
 func TestCameraName(t *testing.T) {
 	s := newTestServer(config.CameraConfig{Name: "front-door"}, "admin", "admin")
 	if s.CameraName() != "front-door" {

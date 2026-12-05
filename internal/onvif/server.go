@@ -154,12 +154,20 @@ func (s *Server) Start() error {
 	handler := otelhttp.NewHandler(
 		withCameraAttribute(mux, s.config.Name),
 		"onvif",
+		otelhttp.WithMetricAttributesFn(httpMetricAttributes),
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return r.Method + " " + r.URL.Path
 		}),
 	)
 
 	return http.ListenAndServe(addr, handler)
+}
+
+func httpMetricAttributes(r *http.Request) []attribute.KeyValue {
+	if r.Pattern == "" {
+		return []attribute.KeyValue{attribute.String("http.route", r.URL.Path)}
+	}
+	return nil
 }
 
 // withCameraAttribute injects a "camera" attribute into the otelhttp Labeler
